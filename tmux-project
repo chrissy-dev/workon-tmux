@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Usage: tmux-project <name> <path>
+# Creates or attaches to a tmux session with claude + lazygit layout.
+
+name="$1"
+dir="${2/#\~/$HOME}"
+dir="$(cd "$dir" && pwd)"
+
+if ! [ -d "$dir" ]; then
+  echo "Directory not found: $dir" >&2
+  exit 1
+fi
+
+# If session exists, just attach
+if tmux has-session -t "=$name" 2>/dev/null; then
+  exec tmux attach-session -t "=$name"
+fi
+
+# Create new session with claude in left pane
+tmux new-session -d -s "$name" -c "$dir" 'claude'
+
+# Split right pane for lazygit
+tmux split-window -h -t "$name" -c "$dir" 'lazygit'
+
+# Focus left pane (claude)
+tmux select-pane -t "$name:.0"
+
+# Attach
+exec tmux attach-session -t "=$name"

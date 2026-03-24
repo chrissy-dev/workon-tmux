@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECTS_FILE="${HOME}/.config/workon/projects.txt"
+
+if ! [ -f "$PROJECTS_FILE" ]; then
+  echo "Missing $PROJECTS_FILE" >&2
+  exit 1
+fi
+
+# Gather active tmux sessions
+active_sessions=$(tmux list-sessions -F '#{session_name}' 2>/dev/null || true)
+
+# Build project lines
+project_lines=""
+while IFS='|' read -r name dir; do
+  [ -z "$name" ] && continue
+  marker="  "
+  if echo "$active_sessions" | grep -qx "$name"; then
+    marker=" *"
+  fi
+  project_lines+="open  ${name}${marker}  ${dir}"$'\n'
+done < "$PROJECTS_FILE"
+
+# Build kill lines from active sessions
+kill_lines=""
+while IFS= read -r s; do
+  [ -z "$s" ] && continue
+  kill_lines+="kill  ${s}"$'\n'
+done <<< "$active_sessions"
+
+# Combine into one list
+all_lines="${project_lines}${kill_lines}"
+
+# Single fzf picker
+selection=$(echo -n "$all_lines" | fzf \
+  --prompt="  workon > " \
+  --header="  * = active session  |  ctrl-d = delete selected sessions" \
+  --header-first \
+  --height=~60% \
+  --layout=reverse \
+  --margin=1,2 \
+  --padding=1,0 \
+  --border=rounded \
+  --border-label=" projects " \
+  --border-label-pos=3 \
+  --color="border:#585858,label:#585858,header:#585858" \
+  --color="prompt:#c6a0f6,pointer:#c6a0f6,marker:#c6a0f6" \
+  --color="hl:#f5a97f,hl+:#f5a97f" \
+  --preview='line={}; action=$(echo "$line" | awk "{print \$1}"); \
+    if [ "$action" = "kill" ]; then \
+      name=$(echo "$line" | awk "{print \$2}"); \
+      tmux list-windows -t "=$name" -F "#{window_index}: #{pane_current_command}" 2>/dev/null || echo "session: $name"; \
+    else \
+      dir=$(echo "$line" | sed "s/.*  //" | sed "s|~|$HOME|"); \
+      if [ -d "$dir/.git" ]; then \
+        git -C "$dir" log --oneline --graph --decorate -15 2>/dev/null; \
+      else \
+        ls -la "$dir" 2>/dev/null || echo "directory not found"; \
+      fi; \
+    fi' \
+  --preview-label=" info " \
+  --preview-window=right,50%,border-left \
+  --bind="ctrl-d:execute-multi(echo {+} | tr ' ' '\n' | while read -r line; do \
+    action=\$(echo \"\$line\" | awk '{print \$1}'); \
+    if [ \"\$action\" = \"kill\" ]; then \
+      name=\$(echo \"\$line\" | awk '{print \$2}'); \
+      tmux kill-session -t \"=\$name\" 2>/dev/null && echo \"killed: \$name\"; \
+    fi; \
+  done)+abort" \
+) || exit 0
+
+# Parse selection
+action=$(echo "$selection" | awk '{print $1}')
+
+if [ "$action" = "kill" ]; then
+  name=$(echo "$selection" | awk '{print $2}')
+  tmux kill-session -t "=$name" && echo "killed: $name"
+  exit 0
+fi
+
+# Extract project name (strip marker and path)
+name=$(echo "$selection" | awk '{print $2}')
+
+# Look up the path
+path=$(grep "^${name}|" "$PROJECTS_FILE" | head -1 | cut -d'|' -f2)
+
+if [ -z "$path" ]; then
+  echo "No path found for: $name" >&2
+  exit 1
+fi
+
+# Resolve script location (follow symlinks)
+SOURCE="$0"
+while [ -L "$SOURCE" ]; do
+  SCRIPT_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$SCRIPT_DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+
+exec "$SCRIPT_DIR/tmux-project" "$name" "$path"
