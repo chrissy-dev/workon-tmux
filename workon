@@ -13,8 +13,9 @@ active_sessions=$(tmux list-sessions -F '#{session_name}' 2>/dev/null || true)
 
 # Build project lines
 project_lines=""
-while IFS='|' read -r name dir; do
-  [ -z "$name" ] && continue
+while IFS= read -r dir; do
+  [[ -z "$dir" || "$dir" == \#* ]] && continue
+  name=$(basename "${dir/#\~/$HOME}")
   marker="  "
   if echo "$active_sessions" | grep -qx "$name"; then
     marker=" *"
@@ -79,17 +80,12 @@ if [ "$action" = "kill" ]; then
   exit 0
 fi
 
-# Extract project name and look up path
+# Extract project name and path from selection
 name=$(echo "$selection" | awk '{print $2}')
-path=$(grep "^${name}|" "$PROJECTS_FILE" | head -1 | cut -d'|' -f2)
-
-if [ -z "$path" ]; then
-  echo "No path found for: $name" >&2
-  exit 1
-fi
+raw_dir=$(echo "$selection" | awk '{print $NF}')
 
 # Resolve and validate directory
-dir="${path/#\~/$HOME}"
+dir="${raw_dir/#\~/$HOME}"
 dir="$(cd "$dir" && pwd)"
 
 if ! [ -d "$dir" ]; then

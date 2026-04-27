@@ -9,7 +9,7 @@ Minimal tmux-based project launcher. Two bash scripts, no dependencies beyond tm
 
 ## Config
 
-User project list lives at `~/.config/workon/projects.txt` (not in repo). Format: `name|~/path`.
+User project list lives at `~/.config/workon/projects.txt` (not in repo). One path per line; `#` lines are comments. Session name is derived from the directory basename.
 
 ## Dev notes
 

@@ -36,11 +36,15 @@ mkdir -p ~/.config/workon
 cp ~/Projects/workon-tmux/projects.txt.example ~/.config/workon/projects.txt
 ```
 
-Edit `~/.config/workon/projects.txt` with your projects, one per line:
+Edit `~/.config/workon/projects.txt` with your projects, one path per line:
 
 ```
-project-name|~/path/to/project
+# comments are supported
+~/Projects/my-app
+~/Projects/dotfiles
 ```
+
+The session name is derived from the directory basename.
 
 ## Usage
 

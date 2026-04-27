@@ -1,2 +1,3 @@
-my-app|~/Projects/my-app
-dotfiles|~/Projects/dotfiles
+# One path per line. Session name is derived from the directory basename.
+~/Projects/my-app
+~/Projects/dotfiles
