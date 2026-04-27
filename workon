@@ -79,10 +79,8 @@ if [ "$action" = "kill" ]; then
   exit 0
 fi
 
-# Extract project name (strip marker and path)
+# Extract project name and look up path
 name=$(echo "$selection" | awk '{print $2}')
-
-# Look up the path
 path=$(grep "^${name}|" "$PROJECTS_FILE" | head -1 | cut -d'|' -f2)
 
 if [ -z "$path" ]; then
@@ -90,13 +88,39 @@ if [ -z "$path" ]; then
   exit 1
 fi
 
-# Resolve script location (follow symlinks)
-SOURCE="$0"
-while [ -L "$SOURCE" ]; do
-  SCRIPT_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
-  SOURCE="$(readlink "$SOURCE")"
-  [[ "$SOURCE" != /* ]] && SOURCE="$SCRIPT_DIR/$SOURCE"
-done
-SCRIPT_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+# Resolve and validate directory
+dir="${path/#\~/$HOME}"
+dir="$(cd "$dir" && pwd)"
 
-exec "$SCRIPT_DIR/tmux-project" "$name" "$path"
+if ! [ -d "$dir" ]; then
+  echo "Directory not found: $dir" >&2
+  exit 1
+fi
+
+# If session exists, just switch/attach
+if tmux has-session -t "=$name" 2>/dev/null; then
+  if [ -n "${TMUX:-}" ]; then
+    exec tmux switch-client -t "=$name"
+  else
+    exec tmux attach-session -t "=$name"
+  fi
+fi
+
+# Create new session with claude in left pane
+tmux new-session -d -s "$name" -c "$dir" 'claude'
+
+# Enable mouse (scroll, click, resize panes)
+tmux set-option -g mouse on
+
+# Split right pane for lazygit
+tmux split-window -h -t "$name" -c "$dir" 'lazygit'
+
+# Focus left pane (claude)
+tmux select-pane -t "$name:.0"
+
+# Attach or switch
+if [ -n "${TMUX:-}" ]; then
+  exec tmux switch-client -t "=$name"
+else
+  exec tmux attach-session -t "=$name"
+fi

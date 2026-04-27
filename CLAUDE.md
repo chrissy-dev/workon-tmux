@@ -4,8 +4,7 @@ Minimal tmux-based project launcher. Two bash scripts, no dependencies beyond tm
 
 ## Structure
 
-- `workon` — main entry point. Reads `~/.config/workon/projects.txt`, presents an fzf picker, delegates to `tmux-project`
-- `tmux-project` — creates or reattaches a tmux session with claude (left) + lazygit (right) layout
+- `workon` — single script. Reads `~/.config/workon/projects.txt`, presents an fzf picker, then creates or reattaches a tmux session with claude (left) + lazygit (right) layout
 - `projects.txt.example` — sample config file
 
 ## Config
@@ -15,5 +14,5 @@ User project list lives at `~/.config/workon/projects.txt` (not in repo). Format
 ## Dev notes
 
 - Both scripts use `bash` with `set -euo pipefail`
-- `workon` resolves its own symlink to find `tmux-project` relative to itself
+- Install by symlinking `workon` anywhere on `$PATH`
 - Session names must match project names exactly (tmux `=` prefix for exact match)

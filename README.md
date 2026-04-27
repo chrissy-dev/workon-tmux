@@ -22,12 +22,16 @@ Minimal tmux-based project launcher. Pick a project with fzf, get a tmux session
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 - [lazygit](https://github.com/jesseduffield/lazygit)
 
-## Setup
+## Install
 
 ```bash
 git clone https://github.com/chrissy-dev/workon-tmux ~/Projects/workon-tmux
+ln -s ~/Projects/workon-tmux/workon /usr/local/bin/workon
+```
 
-# Create your projects list
+## Configure
+
+```bash
 mkdir -p ~/.config/workon
 cp ~/Projects/workon-tmux/projects.txt.example ~/.config/workon/projects.txt
 ```
@@ -36,12 +40,6 @@ Edit `~/.config/workon/projects.txt` with your projects, one per line:
 
 ```
 project-name|~/path/to/project
-```
-
-Add to your PATH:
-
-```bash
-ln -s ~/Projects/workon-tmux/workon /usr/local/bin/workon
 ```
 
 ## Usage
