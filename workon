@@ -2,6 +2,115 @@
 set -euo pipefail
 
 PROJECTS_FILE="${HOME}/.config/workon/projects.txt"
+CONFIG_FILE="${HOME}/.config/workon/config"
+
+# Load config if present
+if [ -f "$CONFIG_FILE" ]; then
+  source "$CONFIG_FILE"
+fi
+
+if [ "${1:-}" = "remove" ]; then
+  if ! [ -f "$PROJECTS_FILE" ]; then
+    echo "No projects file found: $PROJECTS_FILE" >&2
+    exit 1
+  fi
+
+  selected=$(grep -v '^\s*#' "$PROJECTS_FILE" | grep -v '^\s*$' | fzf \
+    --prompt="  remove project > " \
+    --header="  select a project to remove" \
+    --header-first \
+    --height=~60% \
+    --layout=reverse \
+    --margin=1,2 \
+    --padding=1,0 \
+    --border=rounded \
+    --border-label=" remove project " \
+    --border-label-pos=3 \
+    --color="border:#585858,label:#585858,header:#585858" \
+    --color="prompt:#f38ba8,pointer:#f38ba8,marker:#f38ba8" \
+    --color="hl:#f5a97f,hl+:#f5a97f" \
+    --preview='ls -la {} 2>/dev/null || echo "directory not found"' \
+    --preview-label=" contents " \
+    --preview-window=right,50%,border-left \
+  ) || exit 0
+
+  grep -vxF "$selected" "$PROJECTS_FILE" > "$PROJECTS_FILE.tmp" && mv "$PROJECTS_FILE.tmp" "$PROJECTS_FILE"
+  echo "Removed: $selected"
+  exit 0
+fi
+
+if [ "${1:-}" = "add" ]; then
+  mkdir -p "$(dirname "$PROJECTS_FILE")"
+
+  nav_dir="$HOME"
+  selected=""
+
+  while true; do
+    items=()
+    [ "$nav_dir" != "/" ] && items+=("..")
+    while IFS= read -r d; do
+      items+=("$(basename "$d")")
+    done < <(find "$nav_dir" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort)
+
+    export _WORKON_NAV_DIR="$nav_dir"
+    result=$(printf '%s\n' "${items[@]}" | fzf \
+      --prompt="  $(echo "$nav_dir" | sed "s|$HOME|~|")/ > " \
+      --header="  enter = select  |  space/right = open  |  left = up" \
+      --header-first \
+      --height=~60% \
+      --layout=reverse \
+      --margin=1,2 \
+      --padding=1,0 \
+      --border=rounded \
+      --border-label=" add project " \
+      --border-label-pos=3 \
+      --color="border:#585858,label:#585858,header:#585858" \
+      --color="prompt:#c6a0f6,pointer:#c6a0f6,marker:#c6a0f6" \
+      --color="hl:#f5a97f,hl+:#f5a97f" \
+      --preview='ls -la "$_WORKON_NAV_DIR/{}" 2>/dev/null' \
+      --preview-label=" contents " \
+      --preview-window=right,50%,border-left \
+      --expect=right,left,space \
+    ) || exit 0
+
+    key=$(echo "$result" | head -1)
+    choice=$(echo "$result" | sed -n '2p')
+
+    if [ "$choice" = ".." ]; then
+      target="$(dirname "$nav_dir")"
+    elif [ -n "$choice" ]; then
+      target="$nav_dir/$choice"
+    else
+      target="$nav_dir"
+    fi
+
+    case "$key" in
+      right|space)
+        [ -d "$target" ] && nav_dir="$target"
+        ;;
+      left)
+        nav_dir="$(dirname "$nav_dir")"
+        ;;
+      *)
+        if [ "$choice" = ".." ]; then
+          nav_dir="$(dirname "$nav_dir")"
+        else
+          selected="$target"
+          break
+        fi
+        ;;
+    esac
+  done
+
+  if grep -qxF "$selected" "$PROJECTS_FILE" 2>/dev/null; then
+    echo "Already in projects: $selected"
+    exit 0
+  fi
+
+  echo "$selected" >> "$PROJECTS_FILE"
+  echo "Added: $selected"
+  exit 0
+fi
 
 if ! [ -f "$PROJECTS_FILE" ]; then
   echo "Missing $PROJECTS_FILE" >&2
@@ -102,8 +211,30 @@ if tmux has-session -t "=$name" 2>/dev/null; then
   fi
 fi
 
-# Create new session with claude in left pane
-tmux new-session -d -s "$name" -c "$dir" 'claude'
+# Choose agent
+IFS=' ' read -ra _agents <<< "${DEFAULT_AGENTS:-claude}"
+if [ "${#_agents[@]}" -gt 1 ]; then
+  agent=$(printf '%s\n' "${_agents[@]}" | fzf \
+    --prompt="  agent > " \
+    --header="  choose an agent for this session" \
+    --header-first \
+    --height=~40% \
+    --layout=reverse \
+    --margin=1,2 \
+    --padding=1,0 \
+    --border=rounded \
+    --border-label=" agent " \
+    --border-label-pos=3 \
+    --color="border:#585858,label:#585858,header:#585858" \
+    --color="prompt:#c6a0f6,pointer:#c6a0f6,marker:#c6a0f6" \
+    --color="hl:#f5a97f,hl+:#f5a97f" \
+  ) || exit 0
+else
+  agent="${_agents[0]}"
+fi
+
+# Create new session with agent in left pane
+tmux new-session -d -s "$name" -c "$dir" "$agent"
 
 # Enable mouse (scroll, click, resize panes)
 tmux set-option -g mouse on

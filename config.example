@@ -1,0 +1,5 @@
+# workon config — copy to ~/.config/workon/config
+
+# Space-separated list of agent commands shown in picker when opening a new session.
+# If only one is listed, no picker is shown.
+DEFAULT_AGENTS=claude codex
