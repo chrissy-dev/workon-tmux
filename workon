@@ -204,6 +204,7 @@ fi
 
 # If session exists, just switch/attach
 if tmux has-session -t "=$name" 2>/dev/null; then
+  printf '\033]0;%s\007' "$name"
   if [ -n "${TMUX:-}" ]; then
     exec tmux switch-client -t "=$name"
   else
@@ -212,7 +213,7 @@ if tmux has-session -t "=$name" 2>/dev/null; then
 fi
 
 # Choose agent
-IFS=' ' read -ra _agents <<< "${DEFAULT_AGENTS:-claude}"
+IFS=' ' read -ra _agents <<< "${DEFAULT_AGENTS:-claude codex}"
 if [ "${#_agents[@]}" -gt 1 ]; then
   agent=$(printf '%s\n' "${_agents[@]}" | fzf \
     --prompt="  agent > " \
@@ -239,6 +240,10 @@ tmux new-session -d -s "$name" -c "$dir" "$agent"
 # Enable mouse (scroll, click, resize panes)
 tmux set-option -g mouse on
 
+# Set terminal tab title to session name
+tmux set-option -g set-titles on
+tmux set-option -g set-titles-string "#S"
+
 # Split right pane for lazygit
 tmux split-window -h -t "$name" -c "$dir" 'lazygit'
 
@@ -246,6 +251,7 @@ tmux split-window -h -t "$name" -c "$dir" 'lazygit'
 tmux select-pane -t "$name:.0"
 
 # Attach or switch
+printf '\033]0;%s\007' "$name"
 if [ -n "${TMUX:-}" ]; then
   exec tmux switch-client -t "=$name"
 else

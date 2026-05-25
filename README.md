@@ -2,25 +2,26 @@
 
 > Personal tool. Built for my own workflow — sharing in case it's useful to anyone else.
 
-Minimal tmux-based project launcher. Pick a project with fzf, get a tmux session with [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and [lazygit](https://github.com/jesseduffield/lazygit) side by side.
+Minimal tmux-based project launcher. Pick a project with fzf, choose an AI agent, get a tmux session with the agent and [lazygit](https://github.com/jesseduffield/lazygit) side by side.
 
 ```
 ┌──────────────────┬──────────────────┐
 │                  │                  │
-│     claude       │     lazygit      │
+│     agent        │     lazygit      │
 │                  │                  │
 └──────────────────┴──────────────────┘
 ```
 
 - Reattaches to existing sessions without recreating the layout
 - Kill sessions from the same picker with ctrl-d
+- Sets the terminal tab title to the project name (Ghostty, iTerm2)
 
 ## Requirements
 
 - tmux
 - fzf
-- [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
 - [lazygit](https://github.com/jesseduffield/lazygit)
+- At least one AI agent CLI — e.g. [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), [Gemini CLI](https://github.com/google-gemini/gemini-cli)
 
 ## Install
 
@@ -46,10 +47,22 @@ Edit `~/.config/workon/projects.txt` with your projects, one path per line:
 
 The session name is derived from the directory basename.
 
+### Agent
+
+By default the agent picker shows `claude` and `codex`. Override by setting `DEFAULT_AGENTS` in `~/.config/workon/config`:
+
+```bash
+DEFAULT_AGENTS="claude codex gemini"
+```
+
+If only one agent is listed, the picker is skipped.
+
 ## Usage
 
 ```bash
-workon
+workon          # pick a project
+workon add      # add a project via directory browser
+workon remove   # remove a project from the list
 ```
 
-Run from your terminal (outside tmux). Pick a project to open, or select an active session to kill it.
+Run from your terminal (outside tmux). Pick a project, choose an agent, and the session opens. Select an active session (marked `*`) to reattach, or use ctrl-d to kill it.
