@@ -2,19 +2,21 @@
 
 > Personal tool. Built for my own workflow — sharing in case it's useful to anyone else.
 
-Minimal tmux-based project launcher. Pick a project with fzf, choose an AI agent, get a tmux session with the agent and [lazygit](https://github.com/jesseduffield/lazygit) side by side.
+Minimal tmux session manager for project work. Pick a project with fzf, choose an AI agent and git viewer, and get a new tmux session with your preferred layout.
 
 ```
 ┌──────────────────┬──────────────────┐
 │                  │                  │
-│     agent        │     lazygit      │
+│     agent        │   git viewer     │
 │                  │                  │
 └──────────────────┴──────────────────┘
 ```
 
-- Reattaches to existing sessions without recreating the layout
+- Creates multiple sessions per project
+- Names new sessions from the project, latest Git commit date, and commit hash
+- Opens existing sessions without recreating the layout
 - Kill sessions from the same picker with ctrl-d
-- Sets the terminal tab title to the project name (Ghostty, iTerm2)
+- Sets the terminal tab title to the session name (Ghostty, iTerm2)
 
 ## Requirements
 
@@ -45,7 +47,7 @@ Edit `~/.config/workon/projects.txt` with your projects, one path per line:
 ~/Projects/dotfiles
 ```
 
-The session name is derived from the directory basename.
+New session names are generated from the project basename, latest Git commit date, and latest commit hash, for example `my-app-20260718-a1b2c3d`. If a matching session already exists, `workon` appends a numeric suffix so you can keep multiple sessions open for the same project and commit.
 
 ### Agent
 
@@ -55,7 +57,15 @@ By default the agent picker shows `claude` and `codex`. Override by setting `DEF
 DEFAULT_AGENTS="claude codex gemini"
 ```
 
-If only one agent is listed, the picker is skipped.
+### Git viewer
+
+By default the git viewer picker shows `lazygit` and `tig status`. Override with a bash array in `~/.config/workon/config` (array syntax is required since commands can contain spaces):
+
+```bash
+DEFAULT_GIT_VIEWERS=("lazygit" "tig status" "gitui")
+```
+
+If only one entry is listed, the picker is skipped for both agents and git viewers.
 
 ## Usage
 
@@ -65,4 +75,4 @@ workon add      # add a project via directory browser
 workon remove   # remove a project from the list
 ```
 
-Run from your terminal (outside tmux). Pick a project, choose an agent, and the session opens. Select an active session (marked `*`) to reattach, or use ctrl-d to kill it.
+Run from your terminal. Pick a `new` project row to create another session, choose an agent and git viewer, and the session opens. Pick an `open` row to attach to an existing session, pick a `kill` row to terminate one, or use ctrl-d to kill selected active sessions.

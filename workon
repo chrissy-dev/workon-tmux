@@ -9,6 +9,57 @@ if [ -f "$CONFIG_FILE" ]; then
   source "$CONFIG_FILE"
 fi
 
+sanitize_session_name() {
+  local value="$1"
+  value=$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')
+  value=$(printf '%s' "$value" | sed 's/[^a-z0-9_-]/-/g; s/-\{2,\}/-/g; s/^-//; s/-$//')
+  printf '%s' "${value:-session}"
+}
+
+session_base_name() {
+  local dir="$1"
+  local project
+  project=$(sanitize_session_name "$(basename "$dir")")
+
+  if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    local commit_date
+    local commit_hash
+    commit_date=$(git -C "$dir" log -1 --format='%cd' --date=format:%Y%m%d 2>/dev/null || true)
+    commit_hash=$(git -C "$dir" log -1 --format='%h' 2>/dev/null || true)
+
+    if [ -n "$commit_date" ] && [ -n "$commit_hash" ]; then
+      printf '%s-%s-%s' "$project" "$commit_date" "$commit_hash"
+      return
+    fi
+  fi
+
+  printf '%s-%s' "$project" "$(date +%Y%m%d)"
+}
+
+unique_session_name() {
+  local base="$1"
+  local name="$base"
+  local counter=2
+
+  while tmux has-session -t "=$name" 2>/dev/null; do
+    name="${base}-${counter}"
+    counter=$((counter + 1))
+  done
+
+  printf '%s' "$name"
+}
+
+attach_or_switch() {
+  local name="$1"
+
+  printf '\033]0;%s\007' "$name"
+  if [ -n "${TMUX:-}" ]; then
+    exec tmux switch-client -t "=$name"
+  else
+    exec tmux attach-session -t "=$name"
+  fi
+}
+
 if [ "${1:-}" = "remove" ]; then
   if ! [ -f "$PROJECTS_FILE" ]; then
     echo "No projects file found: $PROJECTS_FILE" >&2
@@ -125,27 +176,25 @@ project_lines=""
 while IFS= read -r dir; do
   [[ -z "$dir" || "$dir" == \#* ]] && continue
   name=$(basename "${dir/#\~/$HOME}")
-  marker="  "
-  if echo "$active_sessions" | grep -qx "$name"; then
-    marker=" *"
-  fi
-  project_lines+="open  ${name}${marker}  ${dir}"$'\n'
+  project_lines+="new"$'\t'"${name}"$'\t'"${dir}"$'\n'
 done < "$PROJECTS_FILE"
 
-# Build kill lines from active sessions
+# Build open and kill lines from active sessions
+open_lines=""
 kill_lines=""
 while IFS= read -r s; do
   [ -z "$s" ] && continue
-  kill_lines+="kill  ${s}"$'\n'
+  open_lines+="open"$'\t'"${s}"$'\t'$'\n'
+  kill_lines+="kill"$'\t'"${s}"$'\t'$'\n'
 done <<< "$active_sessions"
 
 # Combine into one list
-all_lines="${project_lines}${kill_lines}"
+all_lines="${project_lines}${open_lines}${kill_lines}"
 
 # Single fzf picker
 selection=$(echo -n "$all_lines" | fzf \
   --prompt="  workon > " \
-  --header="  * = active session  |  ctrl-d = delete selected sessions" \
+  --header="  new = create session  |  open = attach  |  kill = terminate  |  ctrl-d = kill selected sessions" \
   --header-first \
   --height=~60% \
   --layout=reverse \
@@ -157,13 +206,16 @@ selection=$(echo -n "$all_lines" | fzf \
   --color="border:#585858,label:#585858,header:#585858" \
   --color="prompt:#c6a0f6,pointer:#c6a0f6,marker:#c6a0f6" \
   --color="hl:#f5a97f,hl+:#f5a97f" \
+  --delimiter=$'\t' \
   --preview='line={}; action=$(echo "$line" | awk "{print \$1}"); \
-    if [ "$action" = "kill" ]; then \
-      name=$(echo "$line" | awk "{print \$2}"); \
+    if [ "$action" = "open" ] || [ "$action" = "kill" ]; then \
+      name=$(printf "%s" "$line" | cut -f2); \
       tmux list-windows -t "=$name" -F "#{window_index}: #{pane_current_command}" 2>/dev/null || echo "session: $name"; \
     else \
-      dir=$(echo "$line" | sed "s/.*  //" | sed "s|~|$HOME|"); \
-      if [ -d "$dir/.git" ]; then \
+      dir=$(printf "%s" "$line" | cut -f3- | sed "s|~|$HOME|"); \
+      if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
+        git -C "$dir" log -1 --format="session base: %cd %h" --date=format:%Y%m%d 2>/dev/null; \
+        echo; \
         git -C "$dir" log --oneline --graph --decorate -15 2>/dev/null; \
       else \
         ls -la "$dir" 2>/dev/null || echo "directory not found"; \
@@ -171,27 +223,29 @@ selection=$(echo -n "$all_lines" | fzf \
     fi' \
   --preview-label=" info " \
   --preview-window=right,50%,border-left \
-  --bind="ctrl-d:execute-multi(echo {+} | tr ' ' '\n' | while read -r line; do \
-    action=\$(echo \"\$line\" | awk '{print \$1}'); \
-    if [ \"\$action\" = \"kill\" ]; then \
-      name=\$(echo \"\$line\" | awk '{print \$2}'); \
+  --bind="ctrl-d:execute-multi(printf '%s\n' {+} | while IFS=\$(printf '\t') read -r action name _; do \
+    if [ \"\$action\" = \"open\" ] || [ \"\$action\" = \"kill\" ]; then \
       tmux kill-session -t \"=\$name\" 2>/dev/null && echo \"killed: \$name\"; \
     fi; \
   done)+abort" \
 ) || exit 0
 
 # Parse selection
-action=$(echo "$selection" | awk '{print $1}')
+action=$(printf '%s' "$selection" | cut -f1)
+
+if [ "$action" = "open" ]; then
+  name=$(printf '%s' "$selection" | cut -f2)
+  attach_or_switch "$name"
+fi
 
 if [ "$action" = "kill" ]; then
-  name=$(echo "$selection" | awk '{print $2}')
+  name=$(printf '%s' "$selection" | cut -f2)
   tmux kill-session -t "=$name" && echo "killed: $name"
   exit 0
 fi
 
 # Extract project name and path from selection
-name=$(echo "$selection" | awk '{print $2}')
-raw_dir=$(echo "$selection" | awk '{print $NF}')
+raw_dir=$(printf '%s' "$selection" | cut -f3-)
 
 # Resolve and validate directory
 dir="${raw_dir/#\~/$HOME}"
@@ -202,15 +256,7 @@ if ! [ -d "$dir" ]; then
   exit 1
 fi
 
-# If session exists, just switch/attach
-if tmux has-session -t "=$name" 2>/dev/null; then
-  printf '\033]0;%s\007' "$name"
-  if [ -n "${TMUX:-}" ]; then
-    exec tmux switch-client -t "=$name"
-  else
-    exec tmux attach-session -t "=$name"
-  fi
-fi
+name=$(unique_session_name "$(session_base_name "$dir")")
 
 # Choose agent
 IFS=' ' read -ra _agents <<< "${DEFAULT_AGENTS:-claude codex}"
@@ -234,8 +280,32 @@ else
   agent="${_agents[0]}"
 fi
 
+# Choose git viewer (array supports multi-word commands like "tig status")
+if [ -z "${DEFAULT_GIT_VIEWERS+x}" ]; then
+  DEFAULT_GIT_VIEWERS=("lazygit" "tig status")
+fi
+if [ "${#DEFAULT_GIT_VIEWERS[@]}" -gt 1 ]; then
+  git_viewer=$(printf '%s\n' "${DEFAULT_GIT_VIEWERS[@]}" | fzf \
+    --prompt="  git viewer > " \
+    --header="  choose a git viewer for this session" \
+    --header-first \
+    --height=~40% \
+    --layout=reverse \
+    --margin=1,2 \
+    --padding=1,0 \
+    --border=rounded \
+    --border-label=" git viewer " \
+    --border-label-pos=3 \
+    --color="border:#585858,label:#585858,header:#585858" \
+    --color="prompt:#c6a0f6,pointer:#c6a0f6,marker:#c6a0f6" \
+    --color="hl:#f5a97f,hl+:#f5a97f" \
+  ) || exit 0
+else
+  git_viewer="${DEFAULT_GIT_VIEWERS[0]}"
+fi
+
 # Create new session with agent in left pane
-tmux new-session -d -s "$name" -c "$dir" "$agent"
+tmux new-session -d -s "$name" -c "$dir" bash -c "$agent"
 
 # Enable mouse (scroll, click, resize panes)
 tmux set-option -g mouse on
@@ -244,16 +314,10 @@ tmux set-option -g mouse on
 tmux set-option -g set-titles on
 tmux set-option -g set-titles-string "#S"
 
-# Split right pane for lazygit
-tmux split-window -h -t "$name" -c "$dir" 'lazygit'
+# Split right pane for git viewer
+tmux split-window -h -t "$name" -c "$dir" bash -c "$git_viewer"
 
 # Focus left pane (claude)
 tmux select-pane -t "$name:.0"
 
-# Attach or switch
-printf '\033]0;%s\007' "$name"
-if [ -n "${TMUX:-}" ]; then
-  exec tmux switch-client -t "=$name"
-else
-  exec tmux attach-session -t "=$name"
-fi
+attach_or_switch "$name"
